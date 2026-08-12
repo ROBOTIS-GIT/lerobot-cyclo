@@ -388,6 +388,24 @@ class VLAJEPAPolicy(PreTrainedPolicy):
         # Videos [B, V, T, C, H, W] - only assembled during training when the world model consumes them.
         if self.model.config.enable_world_model and training:
             views = [batch[k].unsqueeze(1) if batch[k].ndim == 4 else batch[k] for k in image_keys]
+            # Views of different resolutions cannot be stacked (AI Worker: 376x672 scene plus
+            # two 424x240 wrists). Upscale to the largest; the backbone resizes downstream anyway.
+            shapes = {tuple(v.shape[-2:]) for v in views}
+            if len(shapes) > 1:
+                tgt_h = max(s[0] for s in shapes)
+                tgt_w = max(s[1] for s in shapes)
+                harmonized = []
+                for v in views:
+                    if tuple(v.shape[-2:]) == (tgt_h, tgt_w):
+                        harmonized.append(v)
+                    else:
+                        lead, (c, h, w) = v.shape[:-3], v.shape[-3:]
+                        flat = torch.nn.functional.interpolate(
+                            v.reshape(-1, c, h, w), size=(tgt_h, tgt_w),
+                            mode="bilinear", align_corners=False,
+                        )
+                        harmonized.append(flat.reshape(*lead, c, tgt_h, tgt_w))
+                views = harmonized
             inputs["videos"] = self.model.qwen.to_pixel_values(torch.stack(views, dim=1))
 
         actions = batch.get(ACTION)
