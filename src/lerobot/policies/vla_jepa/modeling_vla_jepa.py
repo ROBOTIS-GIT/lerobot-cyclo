@@ -401,8 +401,10 @@ class VLAJEPAPolicy(PreTrainedPolicy):
                     else:
                         lead, (c, h, w) = v.shape[:-3], v.shape[-3:]
                         flat = torch.nn.functional.interpolate(
-                            v.reshape(-1, c, h, w), size=(tgt_h, tgt_w),
-                            mode="bilinear", align_corners=False,
+                            v.reshape(-1, c, h, w),
+                            size=(tgt_h, tgt_w),
+                            mode="bilinear",
+                            align_corners=False,
                         )
                         harmonized.append(flat.reshape(*lead, c, tgt_h, tgt_w))
                 views = harmonized
