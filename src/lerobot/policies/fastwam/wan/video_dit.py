@@ -472,21 +472,15 @@ class WanVideoDiT(WanModel):
             qk_norm=True,
             cross_attn_norm=True,
             eps=eps,
+            block_factory=lambda: FastWAMAttentionBlock(
+                hidden_dim=hidden_dim,
+                attn_head_dim=attn_head_dim,
+                num_heads=num_heads,
+                ffn_dim=ffn_dim,
+                eps=eps,
+                fp32_attention=fp32_attention,
+            ),
         )
-        self.blocks = torch.nn.ModuleList(
-            [
-                FastWAMAttentionBlock(
-                    hidden_dim=hidden_dim,
-                    attn_head_dim=attn_head_dim,
-                    num_heads=num_heads,
-                    ffn_dim=ffn_dim,
-                    eps=eps,
-                    fp32_attention=fp32_attention,
-                )
-                for _ in range(num_layers)
-            ]
-        )
-        self.init_weights()
 
         self.hidden_dim = hidden_dim
         self.attn_head_dim = attn_head_dim
