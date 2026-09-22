@@ -25,6 +25,7 @@ from huggingface_hub import hf_hub_download
 from huggingface_hub.errors import HfHubHTTPError
 
 from lerobot import envs
+from lerobot.common.training_adapter import TrainingAdapterConfig, save_training_artifacts
 from lerobot.optim import LRSchedulerConfig, OptimizerConfig
 from lerobot.utils.constants import PRETRAINED_MODEL_DIR
 from lerobot.utils.hub import HubMixin, find_latest_hub_checkpoint
@@ -132,6 +133,7 @@ class TrainPipelineConfig(HubMixin):
 
     # Rename map for the observation to override the image and state keys
     rename_map: dict[str, str] = field(default_factory=dict)
+    training_adapter: TrainingAdapterConfig | None = None
     checkpoint_path: Path | None = field(init=False, default=None)
 
     @property
@@ -277,6 +279,7 @@ class TrainPipelineConfig(HubMixin):
         return draccus.encode(self)  # type: ignore[no-any-return]  # because of the third-party library draccus uses Any as the return type
 
     def _save_pretrained(self, save_directory: Path) -> None:
+        save_training_artifacts(self, save_directory)
         with open(save_directory / TRAIN_CONFIG_NAME, "w") as f, draccus.config_type("json"):
             draccus.dump(self, f, indent=4)
 
@@ -336,6 +339,14 @@ class TrainPipelineConfig(HubMixin):
             with open(config_file) as f:
                 config = json.load(f)
             migrated_config = _migrate_legacy_rabc_fields(config)
+            if "io_mapping_path" in config:
+                if config["io_mapping_path"] is not None:
+                    raise ValueError(
+                        "io_mapping_path only labelled channels and is no longer supported. "
+                        "Use training_adapter with a verified channel selection for a new run."
+                    )
+                migrated_config = dict(migrated_config or config)
+                migrated_config.pop("io_mapping_path", None)
             if migrated_config is not None:
                 with tempfile.NamedTemporaryFile("w+", delete=False, suffix=".json") as f:
                     json.dump(migrated_config, f)

@@ -46,6 +46,11 @@ from lerobot.common.train_utils import (
     save_checkpoint,
     update_last_checkpoint,
 )
+from lerobot.common.training_adapter import (
+    load_training_adapter,
+    prepare_training_data,
+    validate_training_policy,
+)
 from lerobot.common.wandb_utils import WandBLogger
 from lerobot.configs import JobConfig, parser
 from lerobot.configs.train import TrainPipelineConfig
@@ -192,6 +197,8 @@ def train(cfg: TrainPipelineConfig, accelerator: "Accelerator | None" = None):
         accelerator: Optional Accelerator instance. If None, one will be created automatically.
     """
     if cfg.job.is_remote:
+        if cfg.training_adapter is not None:
+            raise ValueError("Training adapters are not supported by HF Jobs yet")
         return submit_to_hf(cfg)
 
     from lerobot.utils.import_utils import require_package
@@ -226,6 +233,7 @@ def train(cfg: TrainPipelineConfig, accelerator: "Accelerator | None" = None):
     # Determine if this is the main process (for logging and checkpointing)
     # When using accelerate, only the main process should log to avoid duplicate outputs
     is_main_process = accelerator.is_main_process
+    training_adapter = load_training_adapter(cfg, accelerator)
 
     # Only log on main process
     if is_main_process:
@@ -263,6 +271,8 @@ def train(cfg: TrainPipelineConfig, accelerator: "Accelerator | None" = None):
     # Other ranks read from the shared copy populated by the main process.
     if not is_main_process:
         dataset, eval_dataset = make_train_eval_datasets(cfg)
+
+    dataset, eval_dataset = prepare_training_data(training_adapter, dataset, eval_dataset, cfg, accelerator)
 
     # Create environment used for evaluating checkpoints during training on simulation data.
     # On real-world data, no need to create an environment as evaluations are done outside train.py,
@@ -360,6 +370,8 @@ def train(cfg: TrainPipelineConfig, accelerator: "Accelerator | None" = None):
             pretrained_revision=getattr(cfg.policy, "pretrained_revision", None),
             **processor_kwargs,
         )
+
+    validate_training_policy(training_adapter, cfg, preprocessor, postprocessor, accelerator)
 
     if is_main_process:
         logging.info("Creating optimizer and scheduler")
