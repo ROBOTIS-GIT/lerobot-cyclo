@@ -9,22 +9,22 @@ import pytest
 from lerobot.common import training_adapter as hooks
 
 
-def accelerator(main=True):
-    from accelerate.utils import DistributedType
-
-    return SimpleNamespace(num_processes=1, is_main_process=main, distributed_type=DistributedType.NO)
-
-
-def test_disabled_adapter_is_identity_and_missing_or_duplicate_registration_fails(monkeypatch):
+def test_disabled_adapter_is_identity():
+    acc = SimpleNamespace(num_processes=1)
     cfg = SimpleNamespace(training_adapter=None, resume=False)
-    assert hooks.load_training_adapter(cfg, accelerator()) is None
+    assert hooks.load_training_adapter(cfg, acc) is None
     a, b = object(), object()
-    assert hooks.prepare_training_data(None, a, b, cfg, accelerator()) == (a, b)
-    cfg.training_adapter = hooks.TrainingAdapterConfig(name="test")
-    for entries in ([], [object(), object()]):
-        monkeypatch.setattr(hooks, "entry_points", lambda **kwargs: entries)
-        with pytest.raises(ValueError, match="Expected one installed"):
-            hooks.load_training_adapter(cfg, accelerator())
+    assert hooks.prepare_training_data(None, a, b, cfg, acc) == (a, b)
+
+
+@pytest.mark.parametrize("entries", [[], [object(), object()]], ids=["missing", "duplicate"])
+def test_adapter_requires_one_registration(monkeypatch, entries):
+    utils = pytest.importorskip("accelerate.utils")
+    acc = SimpleNamespace(num_processes=1, distributed_type=utils.DistributedType.NO)
+    cfg = SimpleNamespace(training_adapter=hooks.TrainingAdapterConfig(name="test"), resume=False)
+    monkeypatch.setattr(hooks, "entry_points", lambda **kwargs: entries)
+    with pytest.raises(ValueError, match="Expected one installed"):
+        hooks.load_training_adapter(cfg, acc)
 
 
 @pytest.mark.parametrize(
@@ -75,25 +75,23 @@ def test_resume_cannot_disable_or_replace_adapter(tmp_path):
     )
     cfg = SimpleNamespace(training_adapter=None, resume=True, checkpoint_path=tmp_path)
     with pytest.raises(ValueError, match="Cannot disable"):
-        hooks.load_training_adapter(cfg, accelerator())
+        hooks.load_training_adapter(cfg, SimpleNamespace(num_processes=1))
 
 
 def test_fsdp_is_rejected_before_loading_extension():
-    from accelerate.utils import DistributedType
-
-    acc = accelerator()
-    acc.distributed_type = DistributedType.FSDP
+    utils = pytest.importorskip("accelerate.utils")
+    acc = SimpleNamespace(num_processes=1, distributed_type=utils.DistributedType.FSDP)
     cfg = SimpleNamespace(training_adapter=hooks.TrainingAdapterConfig(name="test"), resume=False)
     with pytest.raises(ValueError, match="single-process and DDP"):
         hooks.load_training_adapter(cfg, acc)
 
 
 def test_checkpoint_and_hub_share_artifact_save_path(tmp_path, monkeypatch):
+    from lerobot.common import train_utils
     from lerobot.configs.default import DatasetConfig
     from lerobot.configs.train import TrainPipelineConfig
-    from lerobot.common import train_utils
-    from lerobot.policies.act.configuration_act import ACTConfig
     from lerobot.policies import pretrained
+    from lerobot.policies.act.configuration_act import ACTConfig
 
     cfg = TrainPipelineConfig(
         dataset=DatasetConfig(repo_id="test/data"),
@@ -144,32 +142,24 @@ def test_checkpoint_and_hub_share_artifact_save_path(tmp_path, monkeypatch):
 
 
 def test_distributed_mismatch_and_remote_error_are_reported(monkeypatch):
-    import accelerate.utils
-
-    acc = accelerator()
-    acc.num_processes = 2
+    utils = pytest.importorskip("accelerate.utils")
+    acc = SimpleNamespace(num_processes=2)
     cfg = SimpleNamespace(training_adapter=hooks.TrainingAdapterConfig(name="test"))
     adapter = SimpleNamespace(
         prepare=lambda *args: hooks.AdaptedTrainingData([], None, {"x": 1}, {"extra.json": {}})
     )
-    monkeypatch.setattr(
-        accelerate.utils, "gather_object", lambda obj: obj + ([None] if obj == [None] else ["other"])
-    )
+    monkeypatch.setattr(utils, "gather_object", lambda obj: obj + ([None] if obj == [None] else ["other"]))
     with pytest.raises(ValueError, match="differ between"):
         hooks.prepare_training_data(adapter, [], None, cfg, acc)
-    monkeypatch.setattr(accelerate.utils, "gather_object", lambda obj: [None, "remote config error"])
+    monkeypatch.setattr(utils, "gather_object", lambda obj: [None, "remote config error"])
     with pytest.raises(ValueError, match="remote config error"):
         hooks.prepare_training_data(adapter, [], None, cfg, acc)
 
 
 def test_distributed_enabled_disabled_disagreement_cannot_skip_collectives(monkeypatch):
-    import accelerate.utils
-
-    acc = accelerator()
-    acc.num_processes = 2
+    utils = pytest.importorskip("accelerate.utils")
+    acc = SimpleNamespace(num_processes=2)
     cfg = SimpleNamespace(training_adapter=None, resume=False)
-    monkeypatch.setattr(
-        accelerate.utils, "gather_object", lambda obj: obj + ([None] if obj == [None] else ['"test"'])
-    )
+    monkeypatch.setattr(utils, "gather_object", lambda obj: obj + ([None] if obj == [None] else ['"test"']))
     with pytest.raises(ValueError, match="differ between"):
         hooks.load_training_adapter(cfg, acc)
