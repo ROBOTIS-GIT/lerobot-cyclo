@@ -239,6 +239,30 @@ hilserl = ["lerobot[transformers-dep]", "lerobot[dataset]", "gym-hil>=0.1.14,<0.
 vla_jepa = ["lerobot[transformers-dep]", "lerobot[diffusers-dep]", "lerobot[qwen-vl-utils-dep]"]
 lingbot_va = ["lerobot[transformers-dep]", "lerobot[diffusers-dep]", "lerobot[accelerate-dep]"]
 
+# Cyclo's supported LeRobot policies. Keep policy dependencies here so
+# training and inference images select the same set of model extras.
+# ACT has no policy-specific extra; multi_task_dit is not in Cyclo's catalog.
+cyclo-policies = [
+    "lerobot[diffusion]",
+    "lerobot[smolvla]",
+    "lerobot[xvla]",
+    "lerobot[pi]",
+    "lerobot[molmoact2]",
+    "lerobot[vla_jepa]",
+    "lerobot[fastwam]",
+    "lerobot[wallx]",
+    "lerobot[groot]",
+]
+
+# Preserve the inference image's existing non-policy capabilities.
+cyclo-inference = [
+    "lerobot[cyclo-policies]",
+    "lerobot[training]",
+    "lerobot[hilserl]",
+    "lerobot[async]",
+    "lerobot[peft]",
+]
+
 # Features
 async = ["lerobot[grpcio-dep]", "lerobot[matplotlib-dep]"]
 peft = ["lerobot[transformers-dep]", "lerobot[peft-dep]"]

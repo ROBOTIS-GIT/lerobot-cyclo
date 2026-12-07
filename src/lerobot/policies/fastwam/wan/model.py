@@ -1,5 +1,6 @@
 # Copyright 2024-2025 The Alibaba Wan Team Authors. All rights reserved.
 import math
+from collections.abc import Callable
 
 import torch
 import torch.nn as nn
@@ -192,6 +193,8 @@ class WanModel(nn.Module):
         qk_norm=True,
         cross_attn_norm=True,
         eps=1e-6,
+        *,
+        block_factory: Callable[[], nn.Module] | None = None,
     ):
         r"""
         Initialize the diffusion model backbone.
@@ -225,6 +228,8 @@ class WanModel(nn.Module):
                 Enable cross-attention normalization
             eps (`float`, *optional*, defaults to 1e-6):
                 Epsilon value for normalization layers
+            block_factory (`Callable`, *optional*):
+                Construct each block directly for subclasses with custom attention.
         """
 
         super().__init__()
@@ -259,7 +264,9 @@ class WanModel(nn.Module):
         # blocks
         self.blocks = nn.ModuleList(
             [
-                WanAttentionBlock(dim, ffn_dim, num_heads, qk_norm, cross_attn_norm, eps)
+                block_factory()
+                if block_factory is not None
+                else WanAttentionBlock(dim, ffn_dim, num_heads, qk_norm, cross_attn_norm, eps)
                 for _ in range(num_layers)
             ]
         )
@@ -286,8 +293,8 @@ class WanModel(nn.Module):
         self.init_weights()
 
     # NOTE: The upstream Wan diffusion forward (flash-attention based) was removed.
-    # FastWAM's WanVideoDiT subclasses this model, rebuilds `self.blocks` with
-    # FastWAMAttentionBlock, and provides its own SDPA-based forward. Only the
+    # FastWAM's WanVideoDiT supplies FastWAMAttentionBlock at construction and
+    # provides its own SDPA-based forward. Only the
     # constructor (embeddings, blocks, head, rope buffers) and the helpers below
     # (unpatchify / init_weights) are reused. WanModel is never run directly.
 
